@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-bug-repair-agent"
+version = "0.2.0"
+description = "AI Bug-Repair Agent v0.2-web — reproduces a failing test, localises the fault with AST + stack trace (plus endpoint/JS mapping for web bugs), proposes a fix with a local open model, and verifies it by re-running tests."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<9", "ruff", "black", "flask>=3,<4", "playwright>=1.40"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

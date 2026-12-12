@@ -1,0 +1,11 @@
+# Runtime: standard library only (no third-party runtime deps).
+# Dev / test:
+pytest>=8,<9
+ruff
+black
+# v0.2-web — needed only for the WebShop Mini target app and its tests:
+flask>=3,<4          # the mini web app (examples/webshop-mini/app.py)
+playwright>=1.40     # E2E tests only (examples/webshop-mini/tests/test_e2e.py);
+                     # the Chromium browser itself comes from
+                     # `playwright install chromium`, and the E2E tests
+                     # SKIP (do not fail) when it is missing.
