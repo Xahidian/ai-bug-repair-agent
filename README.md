@@ -1,10 +1,12 @@
 # AI Bug-Repair Agent
 
 > **Status: research prototype v0.2-web — not a production tool.**
-> Mock-model verified: the full test suite passes (46 tests) and the
-> mock model fixes the seeded API web bugs `web-bug-01` and
-> `web-bug-02` in round 1. **Real Qwen/GPU results have not been
-> run yet** (`eval/results.md` is an empty template), and the UI
+> Test suite: 53 tests passing. Free-model runs (Dec 2026, seeded
+> demo code only): **3 of 5 reproducible seeded bugs FIXED** on
+> Kilo Gateway (`nvidia/nemotron-3.5-lightning:free`) and again
+> **3 of 5** on OpenRouter (`nvidia/nemotron-3-ultra-550b-a55b:free`),
+> localisation Top-1 on every reproducible run — see Evaluation.
+> **Real Qwen/GPU results have not been run yet**, and the UI
 > bug `web-bug-03` has **not** been E2E-verified in the
 > development VM (no Playwright Chromium there). Web applications
 > only, open models only. **The agent proposes; a human reviews.
@@ -69,10 +71,15 @@ Environment variables:
 |----------|---------|---------|
 | `QWEN_MODEL` | `qwen2.5-coder:14b` | Ollama model name |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama server |
-| `OPENAI_BASE_URL` | `{OLLAMA_HOST}/v1` | OpenAI-compatible base URL (vLLM / Ollama) |
+| `OPENAI_BASE_URL` | `{OLLAMA_HOST}/v1` | OpenAI-compatible base URL (vLLM / Ollama / free gateway) |
+| `OPENAI_API_KEY` | _(unset)_ | Optional bearer key for a gateway; local Ollama needs none |
+| `MODEL_MAX_TOKENS` | `4000` | Output cap; reasoning models need headroom before the diff |
 
-No API key is used anywhere. No closed model (OpenAI / Anthropic /
-GPT / Claude) is called. To test the pipeline with no GPU and no
+Local Ollama needs no API key, and no closed model (OpenAI /
+Anthropic / GPT / Claude) is called. An OpenAI-compatible free
+gateway can be used by setting `OPENAI_BASE_URL` (and
+`OPENAI_API_KEY` if it requires one) — only ever send it public
+demo code, as free tiers may log prompts. To test the pipeline with no GPU and no
 Ollama, use the mock model:
 
 ```bash
@@ -182,9 +189,34 @@ Verdict: FIXED (12.3s, model qwen2.5-coder:14b)
 
 ## Evaluation
 
-**No real-model results yet.** `eval/results.md` is a template only, and
-No real Qwen result has been recorded yet; mock-model runs are
-pipeline checks only and are never reported as model results. Every run
+**Free-model results (12–13 Dec 2026, seeded demo code only — not
+a benchmark).** First runs fixed nothing: model diffs did not apply
+cleanly. After a tolerant/fuzzy patch applier and a `max_tokens`
+cap were added:
+
+| Bug | Kilo `nemotron-3.5-lightning:free` | OpenRouter `nemotron-3-ultra:free` |
+|---|---|---|
+| `bug-01-boundary` | FIXED round 1 (9/0) | FIXED round 1 (9/0) |
+| `bug-02-logic` | FIXED round 1 (9/0) | FIXED round 1 (9/0) |
+| `bug-03-validation` | NOT FIXED | MODEL ERROR (truncated response) |
+| `web-bug-01-cart-total` | FIXED round 1 (10/0) | FIXED round 1 (10/0) |
+| `web-bug-02-checkout-validation` | NOT FIXED (diffs did not apply) | MODEL ERROR (truncated response) |
+| `web-bug-03-add-to-cart-ui` | COULD NOT REPRODUCE (no Playwright) | COULD NOT REPRODUCE (no Playwright) |
+
+Localisation ranked the true fault Top-1 on every reproducible
+run.
+
+**Real-app localisation check (12 Dec 2026).** On a RealWorld
+Conduit Flask app (baseline suite 32 passed), a seeded off-by-one
+in `Article.favoritesCount` was reproduced (3 failed / 1 passed)
+and the AST localiser ranked the true fault Top-1. A hand-written
+patch (not a model result) then validated with the full suite
+(36 passed). This checks localisation on a real codebase; it is
+not a model repair result.
+
+**No real Qwen/GPU result has been recorded yet**;
+mock-model runs are pipeline checks only and are never reported
+as model results. Every run
 logs one JSONL line (prompt, patch, test outcome, tokens when
 available, time, rounds) and one Markdown report in `reports/`.
 Plausible and correct are reported separately; a bug the agent
