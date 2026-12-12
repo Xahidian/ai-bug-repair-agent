@@ -1,0 +1,11 @@
+id: web-bug-01-cart-total
+description: Cart total ignores quantity — adding 2 x Book ($10) returns a total of $10 instead of $20. The /api/cart endpoint is wrong.
+test: tests/test_api.py::test_cart_total_two_items
+regression: tests/test_api.py
+target: webshop-mini
+reproducer: api
+seed_file: app.py
+seed_old: total += product["price"] * qty
+seed_new: total += product["price"]
+suspect_function: calculate_cart_total
+expected: POST /api/cart/add {"product_id": 1, "quantity": 2} then GET /api/cart returns total 20.0
