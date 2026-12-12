@@ -1,0 +1,9 @@
+id: bug-01-boundary
+description: is_adult(18) returns False — the boundary check uses > instead of >=, so 18-year-olds are not treated as adults.
+test: tests/test_shop.py::test_is_adult_18
+regression: tests/test_shop.py
+seed_file: src/shop.py
+seed_old: return age >= 18
+seed_new: return age > 18
+suspect_function: is_adult
+expected: is_adult(18) is True; is_adult(17) is False
