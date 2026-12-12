@@ -1,0 +1,9 @@
+id: bug-02-logic
+description: apply_discount adds the percentage instead of subtracting it — a 10% discount on 100 returns 110 instead of 90.
+test: tests/test_shop.py::test_apply_discount_10_percent
+regression: tests/test_shop.py
+seed_file: src/shop.py
+seed_old: return total * (1 - percent / 100)
+seed_new: return total * (1 + percent / 100)
+suspect_function: apply_discount
+expected: apply_discount(100.0, 10) == 90.0
