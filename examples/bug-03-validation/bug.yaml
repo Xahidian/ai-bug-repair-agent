@@ -1,0 +1,9 @@
+id: bug-03-validation
+description: checkout accepts an empty or invalid email — the email validation check is missing.
+test: tests/test_shop.py::test_checkout_empty_email_rejected
+regression: tests/test_shop.py
+seed_file: src/shop.py
+seed_old: if not email or "@" not in email:
+seed_new: if not items:
+suspect_function: checkout
+expected: checkout("", ["book"]) raises ValueError
