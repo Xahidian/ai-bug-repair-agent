@@ -1,18 +1,20 @@
 """AST-based fault localisation.
 
-Design: build an index of every function in the
+Design (docs 02 §3 + 07): build an index of every function in the
 repo once, start from the failing test's stack trace, walk the AST
 call graph, and slice out only the suspect function(s) for the LLM.
 Scoring is deterministic code, not an LLM judgement.
 
-Scoring:
+Scoring (02 §3, plus AST call-graph bonus from 07 §4):
   +3  function contains a stack-trace line
   +2  function is called by the failing test
   +1  function name matches a word in the error message
   +1  function is a caller / callee of a +3 suspect (AST call graph)
   -1  test file or third-party library (site-packages)
 
-Python only.
+Java note: v0.1 is Python only. The same design applies to
+PetClinic (Java) with JavaParser behind the same RepoIndex shape —
+see README.md, "What it does NOT do yet".
 """
 
 from __future__ import annotations

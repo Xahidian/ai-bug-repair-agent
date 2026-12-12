@@ -72,9 +72,9 @@ def test_gatekeeper_blocks_test_edits():
 
 
 def test_gatekeeper_blocks_secrets():
-    diff = GOOD_DIFF + "+api_key = 'FAKE-TEST-VALUE-NOT-A-REAL-KEY'\n"
+    diff = GOOD_DIFF + "+api_key = 'sk-abcdefgh12345678'\n"
     # Secret check runs on the diff text; use a diff that carries one.
-    sneaky = "--- a/src/shop.py\n+++ b/src/shop.py\n@@ -1 +1 @@\n-x\n+api_key = \"FAKE-TEST-VALUE-NOT-A-REAL-KEY\"\n"
+    sneaky = "--- a/src/shop.py\n+++ b/src/shop.py\n@@ -1 +1 @@\n-x\n+api_key = \"sk-abcdefgh12345678\"\n"
     result = gatekeeper(sneaky, suspect_files=["src/shop.py"])
     assert result.allowed is False
     assert "secret" in result.message

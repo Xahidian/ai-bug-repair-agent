@@ -126,28 +126,47 @@ class OllamaModel:
                 "model": self.name,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": temperature,
+                # Reasoning models spend tokens thinking before the
+                # diff; without a generous cap they return empty
+                # content. Env override for smaller local models.
+                "max_tokens": int(os.environ.get("MODEL_MAX_TOKENS", "4000")),
                 "stream": False,
             }
         ).encode()
+        headers = {"Content-Type": "application/json"}
+        api_key = os.environ.get("OPENAI_API_KEY")
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
         req = urllib.request.Request(
             f"{self.base_url.rstrip('/')}/chat/completions",
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-                payload = json.loads(resp.read().decode())
+            # Some free gateways truncate the body (IncompleteRead);
+            # retry once before giving up.
+            for attempt in range(2):
+                try:
+                    with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                        payload = json.loads(resp.read().decode())
+                    break
+                except Exception:
+                    if attempt == 1:
+                        raise
         except Exception as exc:
             raise RuntimeError(
                 f"Ollama request failed ({self.base_url}, model {self.name}): {exc}. "
                 "Is Ollama running? See README.md (ollama pull "
                 f"{self.name})."
             ) from exc
-        choices = payload.get("choices", [])
+        choices = payload.get("choices") or []
         if not choices:
             raise RuntimeError(f"Ollama returned no choices: {payload!r:.200}")
-        return str(choices[0]["message"]["content"])
+        content = (choices[0].get("message") or {}).get("content")
+        # Empty/null content (e.g. reasoning budget exhausted) is a
+        # no-diff reply the pipeline can retry, not a crash.
+        return content if isinstance(content, str) else ""
 
 
 @dataclass

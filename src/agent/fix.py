@@ -146,9 +146,23 @@ def build_prompt(
 
 
 def extract_diff(model_output: str) -> str:
-    """Extract the first ```diff fence, or '' if there is none."""
+    """Extract the first ```diff fence, or '' if there is none.
+
+    Real models sometimes use a plain fence or no fence at all, so
+    fall back to any fenced block / raw text that contains a hunk.
+    """
+    if not model_output:
+        return ""
     match = DIFF_FENCE_RE.search(model_output)
-    return match.group(1).strip() if match else ""
+    if match:
+        return match.group(1).strip()
+    for block in re.findall(r"```[^\n]*\n(.*?)\n```", model_output, flags=re.DOTALL):
+        if "@@" in block and ("--- " in block or "+++ " in block):
+            return block.strip()
+    if "@@" in model_output and "--- " in model_output:
+        start = model_output.index("--- ")
+        return model_output[start:].strip()
+    return ""
 
 
 def parse_diff_files(diff: str) -> list[str]:
@@ -160,46 +174,164 @@ def parse_diff_files(diff: str) -> list[str]:
     return files
 
 
+def _parse_hunks(diff: str) -> list[tuple[int, list[tuple[str, str]]]]:
+    """Parse hunks as (declared_start_line, [(kind, text), ...]).
+
+    kind is ' ' (context), '-' (removed) or '+' (added). Lines with
+    no recognised prefix are treated as context (models often drop
+    the leading space); file headers and "\\ No newline" are skipped.
+    """
+    headers = list(re.finditer(r"^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@.*$", diff, flags=re.MULTILINE))
+    hunks: list[tuple[int, list[tuple[str, str]]]] = []
+    for i, header in enumerate(headers):
+        body = diff[header.end(): headers[i + 1].start() if i + 1 < len(headers) else len(diff)]
+        ops: list[tuple[str, str]] = []
+        for line in body.splitlines():
+            if line.startswith(("--- ", "+++ ", "\\")):
+                continue
+            if line[:1] in (" ", "-", "+"):
+                ops.append((line[0], line[1:]))
+            elif line.strip():
+                ops.append((" ", line))
+        hunks.append((int(header.group(1)) - 1, ops))
+    return hunks
+
+
+def _apply_exact(lines: list[str], hunks: list[tuple[int, list[tuple[str, str]]]]) -> list[str] | None:
+    out: list[str] = []
+    pos = 0
+    for start, ops in hunks:
+        if start < pos or start > len(lines):
+            return None
+        out.extend(lines[pos:start])
+        pos = start
+        for kind, text in ops:
+            if kind == "+":
+                out.append(text)
+            else:
+                if pos >= len(lines) or lines[pos] != text:
+                    return None
+                if kind == " ":
+                    out.append(lines[pos])
+                pos += 1
+    out.extend(lines[pos:])
+    return out
+
+
+def _norm(text: str) -> str:
+    """Normalise for fuzzy matching: ignore leading/trailing whitespace."""
+    return text.strip()
+
+
+def _find_unique(lines: list[str], anchor: list[str], pos: int) -> int | None:
+    """Start index of the unique anchor match at/after pos, else None.
+
+    Matching ignores leading-whitespace differences. Returns None
+    when there is no match or the match is ambiguous (more than one).
+    """
+    if not anchor:
+        return None
+    wanted = [_norm(a) for a in anchor]
+    hits = [
+        i for i in range(pos, len(lines) - len(wanted) + 1)
+        if [_norm(lines[i + j]) for j in range(len(wanted))] == wanted
+    ]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _reindent(added: list[str], reference_indent: str) -> list[str]:
+    """Re-indent an added block onto the original file's indentation.
+
+    The block's shallowest line gets reference_indent; deeper lines
+    keep their extra indentation relative to that shallowest line.
+    """
+    indents = [len(a) - len(a.lstrip()) for a in added if a.strip()]
+    if not indents:
+        return added
+    base = min(indents)
+    out = []
+    for a in added:
+        if not a.strip():
+            out.append("")
+        else:
+            extra = (len(a) - len(a.lstrip())) - base
+            out.append(reference_indent + " " * extra + a.lstrip())
+    return out
+
+
+def _apply_fuzzy(lines: list[str], hunks: list[tuple[int, list[tuple[str, str]]]]) -> list[str] | None:
+    """Apply hunks located by content, not declared line numbers.
+
+    Real-model diffs often have wrong line numbers and indentation
+    drift. Each hunk is located by its context+removed lines
+    (whitespace-insensitive); if that fails (hallucinated context),
+    by its removed lines alone. Either way the location must be
+    unique — an ambiguous removed line is rejected, never guessed.
+    Added lines are re-indented onto the original indentation.
+    """
+    out: list[str] = []
+    pos = 0
+    for _start, ops in hunks:
+        anchor = [text for kind, text in ops if kind in (" ", "-")]
+        removed = [text for kind, text in ops if kind == "-"]
+        at = _find_unique(lines, anchor, pos)
+        use_context = at is not None
+        if at is None:
+            at = _find_unique(lines, removed, pos)
+        if at is None:
+            return None
+        out.extend(lines[pos:at])
+        cursor = at
+        i = 0
+        while i < len(ops):
+            kind, text = ops[i]
+            if kind == "+":
+                block = []
+                while i < len(ops) and ops[i][0] == "+":
+                    block.append(ops[i][1])
+                    i += 1
+                # Reference indent: last original line consumed, else next.
+                ref_src = lines[cursor - 1] if cursor > at else (lines[cursor] if cursor < len(lines) else "")
+                reference = ref_src[: len(ref_src) - len(ref_src.lstrip())]
+                out.extend(_reindent(block, reference))
+                continue
+            if use_context:
+                if cursor >= len(lines) or _norm(lines[cursor]) != _norm(text):
+                    return None
+                if kind == " ":
+                    out.append(lines[cursor])
+                cursor += 1
+            elif kind == "-":
+                if cursor >= len(lines) or _norm(lines[cursor]) != _norm(text):
+                    return None
+                cursor += 1
+            # Context lines are ignored in removed-only mode: the
+            # original surrounding lines are kept as they are.
+            i += 1
+        pos = cursor
+    out.extend(lines[pos:])
+    return out
+
+
 def apply_diff_to_text(original: str, diff: str) -> str | None:
     """Apply a unified diff to text. Returns None if it does not apply.
 
     Pure-Python, line-based application (no git needed in the
-    disposable work copy). Context lines must match exactly.
+    disposable work copy). Exact application (declared line numbers,
+    exact context) is tried first; if that fails, a tolerant fuzzy
+    application locates each hunk by content, ignoring wrong line
+    numbers and indentation drift, and rejects ambiguous hunks.
     """
-    lines = original.splitlines()
-    out: list[str] = []
-    pos = 0
-    hunks = re.split(r"^@@.*@@$", diff, flags=re.MULTILINE)
-    # Re-parse hunks with their headers for line numbers.
-    headers = re.findall(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", diff, flags=re.MULTILINE)
-    if not headers:
+    hunks = _parse_hunks(diff)
+    if not hunks:
         return None
-    # hunks[0] is the preamble (---/+++ lines); hunks[i+1] is hunk i.
-    for i, header in enumerate(headers):
-        start = int(header[0]) - 1
-        body = hunks[i + 1] if i + 1 < len(hunks) else ""
-        if start < pos:
-            return None
-        out.extend(lines[pos:start])
-        pos = start
-        for line in body.splitlines():
-            if line.startswith(" "):
-                if pos >= len(lines) or lines[pos] != line[1:]:
-                    return None
-                out.append(lines[pos])
-                pos += 1
-            elif line.startswith("-"):
-                if pos >= len(lines) or lines[pos] != line[1:]:
-                    return None
-                pos += 1
-            elif line.startswith("+"):
-                out.append(line[1:])
-            elif line == "" or line.startswith("\\"):
-                continue
-            else:
-                return None
-    out.extend(lines[pos:])
-    return "\n".join(out) + ("\n" if original.endswith("\n") else "")
+    lines = original.splitlines()
+    result = _apply_exact(lines, hunks)
+    if result is None:
+        result = _apply_fuzzy(lines, hunks)
+    if result is None:
+        return None
+    return "\n".join(result) + ("\n" if original.endswith("\n") else "")
 
 
 def validate_patch(
