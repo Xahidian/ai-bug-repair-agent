@@ -1,0 +1,11 @@
+id: web-bug-02-checkout-validation
+description: Checkout accepts an invalid email and an empty address — the validation call in checkout_order is skipped, so POST /api/checkout returns 200 instead of 400.
+test: tests/test_api.py::test_checkout_invalid_email_rejected
+regression: tests/test_api.py
+target: webshop-mini
+reproducer: api
+seed_file: app.py
+seed_old: validate_checkout(email, address)
+seed_new: pass  # validate_checkout(email, address) — seeded bug: validation skipped
+suspect_function: checkout_order
+expected: POST /api/checkout {"email": "not-an-email", "address": "1 Main St"} returns 400; empty address also returns 400
