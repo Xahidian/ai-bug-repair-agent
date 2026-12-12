@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>WebShop Mini</title>
+  <style>
+    body { font-family: sans-serif; max-width: 640px; margin: 2rem auto; }
+    .product { border: 1px solid #ccc; padding: 0.5rem 1rem; margin: 0.5rem 0; }
+    #cart-count { font-weight: bold; }
+    label { display: block; margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <h1>WebShop Mini</h1>
+  <p>Cart: <span id="cart-count">0</span> item(s) — total $<span id="cart-total">0.00</span></p>
+
+  <h2>Products</h2>
+  {% for product in products %}
+  <div class="product">
+    <strong>{{ product.name }}</strong> — ${{ "%.2f"|format(product.price) }}
+    <button data-testid="add-to-cart-{{ product.id }}"
+            data-product-id="{{ product.id }}">Add to cart</button>
+  </div>
+  {% endfor %}
+
+  <h2>Checkout</h2>
+  <form id="checkout-form">
+    <label>Email <input id="email" type="text" name="email"></label>
+    <label>Address <input id="address" type="text" name="address"></label>
+    <button type="submit" data-testid="checkout-submit">Place order</button>
+  </form>
+  <p id="checkout-result" role="status"></p>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
