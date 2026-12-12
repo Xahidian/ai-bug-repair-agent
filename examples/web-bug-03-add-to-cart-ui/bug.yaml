@@ -1,0 +1,12 @@
+id: web-bug-03-add-to-cart-ui
+description: Add-to-cart button does not update the cart on the page — the click handler POSTs to /api/cart/add, but the cart count stays at 0. Frontend JavaScript bug in static/app.js; the API works fine.
+test: tests/test_e2e.py::test_add_to_cart_updates_count
+regression: tests/test_api.py
+target: webshop-mini
+reproducer: e2e
+e2e_test: tests/test_e2e.py::test_add_to_cart_updates_count
+seed_file: static/app.js
+seed_old: updateCartCount(data.total_items);
+seed_new: // updateCartCount(data.total_items); — seeded bug: cart count never updates
+suspect_function: addToCart
+expected: clicking "Add to cart" for Book updates #cart-count to 1 and #cart-total to 10.00
